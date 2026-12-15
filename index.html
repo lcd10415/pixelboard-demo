@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <title>PixelBoard Demo · 客户演示</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="./style.css">
   <style>
     .demo-banner {
       position: fixed;
@@ -86,7 +86,7 @@
     </div>
   </div>
 
-  <script src="/patterns.js"></script>
+  <script src="./patterns.js"></script>
   <script>
     const { patterns, render } = PixelBoardPatterns;
     let currentPattern = 0;
@@ -169,11 +169,11 @@
       const p = patterns[value];
       if (p.special === 'draw') {
         const iframe = document.createElement('iframe');
-        iframe.src = '/draw.html';
+        iframe.src = './draw.html';
         previewPanel.appendChild(iframe);
       } else if (p.special === 'video') {
         const iframe = document.createElement('iframe');
-        iframe.src = '/video.html';
+        iframe.src = './video.html';
         previewPanel.appendChild(iframe);
       } else if (p.special === 'type' || p.special === 'snake' || p.special === 'tetris') {
         previewPanel.innerHTML = `
