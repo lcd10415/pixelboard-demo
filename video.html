@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>PixelBoard Video Player</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <style>
+    body {
+      font-family: Arial, sans-serif; margin: 0; padding: 20px;
+      background-color: #282c34; color: #ffffff; min-height: 100vh;
+      display: flex; flex-direction: column; align-items: center;
+    }
+    .control-panel {
+      width: min(90%, 640px); margin-bottom: 20px; padding: 20px;
+      background: #3b3f47; border-radius: 10px; border: 1px solid #61dafb;
+    }
+    .section-title { font-size: 18px; color: #61dafb; margin: 0 0 15px 0; }
+    .controls-layout { display: flex; gap: 20px; }
+    .controls-left { flex: 1; }
+    .preview-box {
+      width: 120px; height: 120px; background: #282c34; border-radius: 4px;
+      border: 1px solid #61dafb; overflow: hidden; flex-shrink: 0;
+    }
+    .preview-box video { width: 100%; height: 100%; object-fit: cover; }
+    .slider-row { display: flex; align-items: center; gap: 10px; margin-bottom: 15px; }
+    .slider-row label { width: 70px; }
+    .slider-row input[type="range"] {
+      flex: 1; -webkit-appearance: none; height: 4px; background: #282c34; border-radius: 2px;
+    }
+    .slider-row input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%;
+      background: #61dafb; cursor: pointer;
+    }
+    .slider-row .value { width: 60px; text-align: right; color: #61dafb; }
+    .progress-row { margin: 15px 0; padding: 15px 0; border-top: 1px solid #61dafb; border-bottom: 1px solid #61dafb; }
+    .progress-row input[type="range"] {
+      width: 100%; -webkit-appearance: none; height: 4px; background: #282c34; border-radius: 2px;
+    }
+    .progress-row input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%;
+      background: #61dafb; cursor: pointer;
+    }
+    .button-row {
+      display: flex; flex-wrap: wrap; gap: 10px; margin-top: 15px; padding-top: 15px;
+      border-top: 1px solid #61dafb;
+    }
+    .action-btn {
+      background: #282c34; color: #61dafb; border: 1px solid #61dafb;
+      padding: 8px 16px; border-radius: 4px; cursor: pointer; font-size: 14px;
+    }
+    .action-btn:hover:not(:disabled) { background: #61dafb; color: #282c34; }
+    .action-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .grid {
+      display: grid; grid-template-columns: repeat(16, 1fr); gap: 2px;
+      background: #3b3f47; padding: 20px; border-radius: 10px;
+      aspect-ratio: 1; width: min(80%, 600px);
+    }
+    .pixel { aspect-ratio: 1; background: #282c34; border-radius: 2px; }
+    #videoInput { display: none; }
+    #preview-canvas { display: none; }
+    .hint { color: #9ca3af; font-size: 13px; margin-top: 12px; text-align: center; max-width: 640px; }
+  </style>
+</head>
+<body>
+  <div class="control-panel">
+    <div class="section-title">Playback Controls · 手机视频上传投影</div>
+    <div class="controls-layout">
+      <div class="controls-left">
+        <div class="progress-row">
+          <input type="range" id="progressSlider" min="0" max="100" value="0" step="0.1">
+        </div>
+        <div class="slider-row">
+          <label>Speed:</label>
+          <input type="range" id="speedSlider" min="1" max="30" value="10">
+          <span class="value" id="fpsValue">10 FPS</span>
+        </div>
+        <div class="slider-row">
+          <label>Zoom:</label>
+          <input type="range" id="zoomSlider" min="50" max="300" value="100">
+          <span class="value" id="zoomValue">100%</span>
+        </div>
+        <div class="slider-row">
+          <label>Pan X:</label>
+          <input type="range" id="panXSlider" min="-64" max="64" value="0">
+          <span class="value" id="panXValue">0px</span>
+        </div>
+        <div class="slider-row">
+          <label>Pan Y:</label>
+          <input type="range" id="panYSlider" min="-64" max="64" value="0">
+          <span class="value" id="panYValue">0px</span>
+        </div>
+      </div>
+      <div class="preview-box"><video id="video" muted playsinline></video></div>
+    </div>
+    <div class="button-row">
+      <button id="playBtn" class="action-btn" disabled>Play</button>
+      <button id="pauseBtn" class="action-btn" disabled>Pause</button>
+      <button id="stopBtn" class="action-btn" disabled>Stop</button>
+      <button id="clearBtn" class="action-btn">Clear Board</button>
+      <label class="action-btn" for="videoInput">Choose Video File</label>
+      <input type="file" id="videoInput" accept="video/*">
+    </div>
+  </div>
+
+  <canvas id="preview-canvas" width="160" height="160"></canvas>
+  <div class="grid" id="pixelGrid"></div>
+  <p class="hint">对应客户需求：手机本地选视频 → 在端侧采样/缩放成设备可播帧 → 实时投影预览（本演示在浏览器完成采样，真实项目经 WiFi 下发设备）</p>
+
+  <script>
+    const videoInput = document.getElementById('videoInput');
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('preview-canvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const pixelGrid = document.getElementById('pixelGrid');
+    const playBtn = document.getElementById('playBtn');
+    const pauseBtn = document.getElementById('pauseBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const speedSlider = document.getElementById('speedSlider');
+    const fpsValue = document.getElementById('fpsValue');
+    const zoomSlider = document.getElementById('zoomSlider');
+    const zoomValue = document.getElementById('zoomValue');
+    const panXSlider = document.getElementById('panXSlider');
+    const panXValue = document.getElementById('panXValue');
+    const panYSlider = document.getElementById('panYSlider');
+    const panYValue = document.getElementById('panYValue');
+    const progressSlider = document.getElementById('progressSlider');
+
+    let isPlaying = false;
+    let animationId = null;
+    let fps = 10;
+    let lastFrameTime = 0;
+    let zoomLevel = 100;
+    let panX = 0, panY = 0;
+    let isDraggingProgress = false;
+
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        const pixel = document.createElement('div');
+        pixel.className = 'pixel';
+        pixel.dataset.x = x;
+        pixel.dataset.y = y;
+        pixelGrid.appendChild(pixel);
+      }
+    }
+
+    videoInput.addEventListener('change', function (e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      video.src = URL.createObjectURL(file);
+      video.onloadedmetadata = function () {
+        playBtn.disabled = false;
+        progressSlider.max = video.duration;
+        updatePixelboardPreview();
+      };
+    });
+
+    progressSlider.addEventListener('mousedown', () => {
+      isDraggingProgress = true;
+      if (isPlaying) { video.pause(); cancelAnimationFrame(animationId); }
+    });
+    progressSlider.addEventListener('mouseup', () => {
+      isDraggingProgress = false;
+      if (isPlaying) { video.play(); animateVideo(); }
+    });
+    progressSlider.addEventListener('input', function () {
+      video.currentTime = parseFloat(this.value);
+      updatePixelboardPreview();
+    });
+    video.addEventListener('timeupdate', function () {
+      if (!isDraggingProgress) progressSlider.value = video.currentTime;
+    });
+    speedSlider.addEventListener('input', function () {
+      fps = parseInt(this.value); fpsValue.textContent = `${fps} FPS`;
+    });
+    zoomSlider.addEventListener('input', function () {
+      zoomLevel = parseInt(this.value); zoomValue.textContent = `${zoomLevel}%`;
+      updatePixelboardPreview();
+    });
+    panXSlider.addEventListener('input', function () {
+      panX = parseInt(this.value); panXValue.textContent = `${panX}px`;
+      updatePixelboardPreview();
+    });
+    panYSlider.addEventListener('input', function () {
+      panY = parseInt(this.value); panYValue.textContent = `${panY}px`;
+      updatePixelboardPreview();
+    });
+
+    playBtn.addEventListener('click', function () {
+      if (isPlaying) return;
+      isPlaying = true;
+      playBtn.disabled = true; pauseBtn.disabled = false; stopBtn.disabled = false;
+      video.play(); animateVideo();
+      fetch('/videocontrol?action=play&fps=' + fps).catch(() => {});
+    });
+    pauseBtn.addEventListener('click', function () {
+      if (!isPlaying) return;
+      isPlaying = false; playBtn.disabled = false; pauseBtn.disabled = true;
+      video.pause(); cancelAnimationFrame(animationId);
+      fetch('/videocontrol?action=pause').catch(() => {});
+    });
+    stopBtn.addEventListener('click', function () {
+      isPlaying = false; playBtn.disabled = false; pauseBtn.disabled = true; stopBtn.disabled = true;
+      video.pause(); video.currentTime = 0; cancelAnimationFrame(animationId);
+      updatePixelboardPreview();
+      fetch('/videocontrol?action=stop').catch(() => {});
+    });
+    clearBtn.addEventListener('click', function () {
+      for (const pixel of document.getElementsByClassName('pixel')) {
+        pixel.style.backgroundColor = '#282c34';
+      }
+      fetch('/videocontrol?action=clear').catch(() => {});
+    });
+
+    function animateVideo() {
+      const now = performance.now();
+      if (now - lastFrameTime > 1000 / fps) {
+        lastFrameTime = now;
+        updatePixelboardPreview();
+      }
+      if (isPlaying) animationId = requestAnimationFrame(animateVideo);
+    }
+
+    function updatePixelboardPreview() {
+      if (!video.videoWidth) return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const videoAspect = video.videoWidth / video.videoHeight;
+      const canvasAspect = canvas.width / canvas.height;
+      let baseWidth, baseHeight, baseX, baseY;
+      if (videoAspect > canvasAspect) {
+        baseWidth = canvas.width; baseHeight = canvas.width / videoAspect;
+        baseX = 0; baseY = (canvas.height - baseHeight) / 2;
+      } else {
+        baseHeight = canvas.height; baseWidth = canvas.height * videoAspect;
+        baseX = (canvas.width - baseWidth) / 2; baseY = 0;
+      }
+      const z = zoomLevel / 100;
+      const zw = baseWidth * z, zh = baseHeight * z;
+      const ax = baseX - (zw - baseWidth) / 2 + panX;
+      const ay = baseY - (zh - baseHeight) / 2 + panY;
+      try {
+        ctx.drawImage(video, ax, ay, zw, zh);
+        for (let y = 0; y < 16; y++) {
+          for (let x = 0; x < 16; x++) {
+            const d = ctx.getImageData(x * 10 + 5, y * 10 + 5, 1, 1).data;
+            document.querySelector(`.pixel[data-x="${x}"][data-y="${y}"]`)
+              .style.backgroundColor = `rgb(${d[0]},${d[1]},${d[2]})`;
+          }
+        }
+      } catch (e) { console.error(e); }
+    }
+    video.addEventListener('seeked', updatePixelboardPreview);
+  </script>
+</body>
+</html>

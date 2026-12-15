@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>PixelBoard Demo · 客户演示</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    .demo-banner {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      z-index: 1000;
+      background: linear-gradient(90deg, #0e7490, #155e75);
+      color: #fff;
+      text-align: center;
+      padding: 8px 12px;
+      font-size: 13px;
+      font-family: system-ui, sans-serif;
+    }
+    .demo-banner strong { color: #a5f3fc; }
+    body { padding-top: 36px; }
+    .preview-status-bar {
+      margin-top: 12px;
+      color: #9ca3af;
+      font-size: 12px;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="demo-banner">
+    <strong>PixelBoard 浏览器模拟演示</strong>
+    · 无需 ESP32 硬件 · 可演示：特效预览 / 随手画 / 手机视频上传投影
+  </div>
+
+  <div class="mobile-tabs">
+    <div class="tab-buttons">
+      <button class="tab-button active" data-tab="pattern">Pattern</button>
+      <button class="tab-button" data-tab="preview">Preview</button>
+    </div>
+  </div>
+
+  <div class="page-layout">
+    <div class="controls-panel">
+      <div class="resize-handle"></div>
+      <div class="main-controls">
+        <h1>PixelBoard Control</h1>
+        <div class="pattern-grid" id="patternGrid"></div>
+      </div>
+    </div>
+    <div class="preview-panel" id="previewPanel"></div>
+  </div>
+
+  <button class="settings-button" onclick="openModal()">⚙️</button>
+  <div class="modal" id="settingsModal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2>Settings & Preview Controls</h2>
+        <button class="close-modal" onclick="closeModal()">&times;</button>
+      </div>
+      <div class="modal-section">
+        <h3>Pattern Controls</h3>
+        <div class="slider-container">
+          <label>Brightness: <span id="brightnessValue">180</span></label>
+          <input type="range" min="0" max="255" value="180" class="slider" id="brightness"
+                 oninput="updateBrightness(this.value)">
+        </div>
+        <div class="slider-container">
+          <label>Speed: <span id="speedValue">128</span></label>
+          <input type="range" min="0" max="255" value="128" class="slider" id="speed"
+                 oninput="updateSpeed(this.value)">
+        </div>
+      </div>
+      <div class="modal-section">
+        <h3>Preview Settings</h3>
+        <div class="slider-container">
+          <label>Update Interval: <span id="previewSpeedValue">50ms</span></label>
+          <input type="range" min="10" max="500" value="50" class="slider" id="previewSpeed"
+                 oninput="updatePreviewSpeed(this.value)">
+        </div>
+        <div class="preview-status">
+          Status: <span id="previewStatus">Running</span><br>
+          Mode: <span id="demoMode">Browser Simulator</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/patterns.js"></script>
+  <script>
+    const { patterns, render } = PixelBoardPatterns;
+    let currentPattern = 0;
+    let brightness = 180;
+    let speed = 128;
+    let previewIntervalMs = 50;
+    let timer = null;
+    let currentTab = 'pattern';
+
+    const gridEl = document.getElementById('patternGrid');
+    patterns.forEach((p, i) => {
+      const div = document.createElement('div');
+      div.className = 'pattern-item' + (i === 0 ? ' selected' : '');
+      div.onclick = () => updatePattern(i);
+      div.innerHTML = `<div class="pattern-icon">${p.icon}</div><div class="pattern-name">${p.name}</div>`;
+      gridEl.appendChild(div);
+    });
+
+    document.querySelectorAll('.tab-button').forEach(button => {
+      button.addEventListener('click', () => {
+        document.querySelectorAll('.tab-button').forEach(btn => btn.classList.remove('active'));
+        button.classList.add('active');
+        currentTab = button.dataset.tab;
+        const controlsPanel = document.querySelector('.controls-panel');
+        const previewPanel = document.querySelector('.preview-panel');
+        if (currentTab === 'pattern') {
+          controlsPanel.style.display = 'flex';
+          previewPanel.style.display = 'none';
+        } else {
+          controlsPanel.style.display = 'none';
+          previewPanel.style.display = 'flex';
+        }
+      });
+    });
+
+    function startPreviewGrid() {
+      const previewPanel = document.getElementById('previewPanel');
+      previewPanel.innerHTML = '';
+      const grid = document.createElement('div');
+      grid.className = 'preview-grid';
+      for (let i = 0; i < 256; i++) {
+        const pixel = document.createElement('div');
+        pixel.className = 'preview-pixel';
+        pixel.id = 'pixel-' + i;
+        grid.appendChild(pixel);
+      }
+      previewPanel.appendChild(grid);
+      const bar = document.createElement('div');
+      bar.className = 'preview-status-bar';
+      bar.id = 'liveLabel';
+      bar.textContent = patterns[currentPattern].name + ' · 实时模拟';
+      previewPanel.appendChild(bar);
+      tick();
+      if (timer) clearInterval(timer);
+      timer = setInterval(tick, previewIntervalMs);
+    }
+
+    function tick() {
+      const p = patterns[currentPattern];
+      if (p.special) return;
+      const pixels = render(p.key, performance.now(), brightness, speed);
+      for (let i = 0; i < 256; i++) {
+        const el = document.getElementById('pixel-' + i);
+        if (!el) continue;
+        const r = pixels[i * 3], g = pixels[i * 3 + 1], b = pixels[i * 3 + 2];
+        el.style.backgroundColor = `rgb(${r},${g},${b})`;
+      }
+      document.getElementById('previewStatus').textContent = 'Running';
+    }
+
+    function updatePattern(value) {
+      currentPattern = value;
+      document.querySelectorAll('.pattern-item').forEach((item, i) => {
+        item.classList.toggle('selected', i === value);
+      });
+      const previewPanel = document.getElementById('previewPanel');
+      previewPanel.innerHTML = '';
+      if (timer) { clearInterval(timer); timer = null; }
+
+      const p = patterns[value];
+      if (p.special === 'draw') {
+        const iframe = document.createElement('iframe');
+        iframe.src = '/draw.html';
+        previewPanel.appendChild(iframe);
+      } else if (p.special === 'video') {
+        const iframe = document.createElement('iframe');
+        iframe.src = '/video.html';
+        previewPanel.appendChild(iframe);
+      } else if (p.special === 'type' || p.special === 'snake' || p.special === 'tetris') {
+        previewPanel.innerHTML = `
+          <div style="text-align:center;color:#9ca3af;padding:40px;font-family:system-ui">
+            <div style="font-size:48px;margin-bottom:12px">${p.icon}</div>
+            <div style="font-size:18px;color:#fff;margin-bottom:8px">${p.name}</div>
+            <div>完整固件版在 ESP32 上提供交互页。<br>本演示重点展示：特效 / 随手画 / 视频上传。</div>
+          </div>`;
+      } else {
+        startPreviewGrid();
+      }
+      fetch('/pattern?value=' + value).catch(() => {});
+    }
+
+    function updateBrightness(v) {
+      brightness = parseInt(v, 10);
+      document.getElementById('brightnessValue').textContent = v;
+      fetch('/brightness?value=' + v).catch(() => {});
+    }
+    function updateSpeed(v) {
+      speed = parseInt(v, 10);
+      document.getElementById('speedValue').textContent = v;
+      fetch('/speed?value=' + v).catch(() => {});
+    }
+    function updatePreviewSpeed(v) {
+      previewIntervalMs = parseInt(v, 10);
+      document.getElementById('previewSpeedValue').textContent = v + 'ms';
+      if (timer) {
+        clearInterval(timer);
+        timer = setInterval(tick, previewIntervalMs);
+      }
+    }
+    function openModal() { document.getElementById('settingsModal').classList.add('show'); }
+    function closeModal() { document.getElementById('settingsModal').classList.remove('show'); }
+
+    document.addEventListener('DOMContentLoaded', () => updatePattern(0));
+  </script>
+</body>
+</html>

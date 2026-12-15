@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>PixelBoard Draw</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <style>
+    body {
+      font-family: Arial, sans-serif; margin: 0; padding: 20px;
+      background-color: #282c34; color: #ffffff; min-height: 100vh;
+      display: flex; flex-direction: column; align-items: center;
+    }
+    .toolbar {
+      width: min(80%, 600px); margin-bottom: 20px; padding: 15px;
+      background: #3b3f47; border-radius: 10px; border: 1px solid #61dafb;
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+    }
+    .tool-group {
+      display: flex; gap: 5px; align-items: center; padding-right: 15px;
+      border-right: 1px solid #61dafb;
+    }
+    .tool-group:last-child { border-right: none; padding-right: 0; }
+    .color-btn {
+      width: 32px; height: 32px; border: none; border-radius: 4px;
+      cursor: pointer; transition: all 0.2s; padding: 0;
+    }
+    .color-btn.active { transform: scale(1.1); box-shadow: 0 0 0 2px #61dafb; }
+    .color-btn:hover { transform: scale(1.1); }
+    #white { background-color: #fff; }
+    #red { background-color: #ff4d4d; }
+    #green { background-color: #4dff4d; }
+    #blue { background-color: #4d4dff; }
+    #yellow { background-color: #ffd84d; }
+    #cyan { background-color: #4dffff; }
+    #magenta { background-color: #ff4dff; }
+    .action-btn {
+      background-color: #282c34; color: #61dafb; border: 1px solid #61dafb;
+      padding: 8px 12px; border-radius: 4px; cursor: pointer; font-weight: bold;
+      height: 32px; display: flex; align-items: center; justify-content: center;
+    }
+    .action-btn:hover { background-color: #61dafb; color: #282c34; }
+    .grid {
+      display: grid; grid-template-columns: repeat(16, 1fr); gap: 2px;
+      background-color: #3b3f47; padding: 20px; border-radius: 10px;
+      aspect-ratio: 1; width: min(80%, 600px);
+    }
+    .pixel {
+      aspect-ratio: 1; background-color: #282c34; border-radius: 2px; cursor: pointer;
+    }
+    #imageInput { display: none; }
+    .hint { color: #9ca3af; font-size: 13px; margin-top: 12px; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <div class="tool-group">
+      <button class="color-btn active" id="white" title="White"></button>
+      <button class="color-btn" id="red" title="Red"></button>
+      <button class="color-btn" id="green" title="Green"></button>
+      <button class="color-btn" id="blue" title="Blue"></button>
+      <button class="color-btn" id="yellow" title="Yellow"></button>
+      <button class="color-btn" id="cyan" title="Cyan"></button>
+      <button class="color-btn" id="magenta" title="Magenta"></button>
+    </div>
+    <div class="tool-group">
+      <button class="action-btn" id="clear">Clear</button>
+      <label class="action-btn" for="imageInput">Upload Image</label>
+      <input type="file" id="imageInput" accept="image/*">
+    </div>
+  </div>
+
+  <div class="grid" id="pixelGrid"></div>
+  <canvas id="preview" width="160" height="160" style="display:none"></canvas>
+  <p class="hint">随手画演示：画笔 / 上传图片 → 实时映射到 16×16 投影预览（对应客户「随手画」能力）</p>
+
+  <script>
+    const grid = document.getElementById('pixelGrid');
+    let isDrawing = false;
+    let currentColor = { r: 255, g: 255, b: 255 };
+
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        const pixel = document.createElement('div');
+        pixel.className = 'pixel';
+        pixel.dataset.x = x;
+        pixel.dataset.y = y;
+        pixel.addEventListener('mousedown', (e) => { isDrawing = true; paint(e.target); });
+        pixel.addEventListener('mouseover', (e) => { if (isDrawing) paint(e.target); });
+        pixel.addEventListener('touchstart', (e) => {
+          e.preventDefault(); isDrawing = true; paint(e.target);
+        }, { passive: false });
+        pixel.addEventListener('touchmove', (e) => {
+          e.preventDefault();
+          const t = e.touches[0];
+          const el = document.elementFromPoint(t.clientX, t.clientY);
+          if (el && el.classList.contains('pixel')) paint(el);
+        }, { passive: false });
+        grid.appendChild(pixel);
+      }
+    }
+    document.addEventListener('mouseup', () => { isDrawing = false; });
+    document.addEventListener('touchend', () => { isDrawing = false; });
+
+    const colors = {
+      white: { r: 255, g: 255, b: 255 },
+      red: { r: 255, g: 77, b: 77 },
+      green: { r: 77, g: 255, b: 77 },
+      blue: { r: 77, g: 77, b: 255 },
+      yellow: { r: 255, g: 216, b: 77 },
+      cyan: { r: 77, g: 255, b: 255 },
+      magenta: { r: 255, g: 77, b: 255 },
+    };
+    document.querySelectorAll('.color-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.color-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentColor = colors[btn.id];
+      });
+    });
+
+    document.getElementById('clear').addEventListener('click', () => {
+      for (const pixel of document.getElementsByClassName('pixel')) {
+        pixel.style.backgroundColor = '#282c34';
+      }
+      fetch('/drawclear').catch(() => {});
+    });
+
+    function paint(pixel) {
+      pixel.style.backgroundColor = `rgb(${currentColor.r},${currentColor.g},${currentColor.b})`;
+      fetch(`/drawpixel?x=${pixel.dataset.x}&y=${pixel.dataset.y}&r=${currentColor.r}&g=${currentColor.g}&b=${currentColor.b}`).catch(() => {});
+    }
+
+    document.getElementById('imageInput').addEventListener('change', function (e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function (event) {
+        const img = new Image();
+        img.onload = function () {
+          const canvas = document.getElementById('preview');
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          ctx.fillStyle = '#000';
+          ctx.fillRect(0, 0, 160, 160);
+          const scale = Math.min(160 / img.width, 160 / img.height);
+          const w = img.width * scale, h = img.height * scale;
+          ctx.drawImage(img, (160 - w) / 2, (160 - h) / 2, w, h);
+          for (let py = 0; py < 16; py++) {
+            for (let px = 0; px < 16; px++) {
+              const d = ctx.getImageData(px * 10 + 5, py * 10 + 5, 1, 1).data;
+              const pixel = document.querySelector(`.pixel[data-x="${px}"][data-y="${py}"]`);
+              pixel.style.backgroundColor = `rgb(${d[0]},${d[1]},${d[2]})`;
+            }
+          }
+        };
+        img.src = event.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  </script>
+</body>
+</html>
